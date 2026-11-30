@@ -125,15 +125,16 @@ def analyze_to_csv(inputs: dict[str, bytes], parameters: dict[str, Any]) -> byte
     # metadataを持たない旧入力の時刻基準は正規化時に確定済み。
     normalized_inputs["metadata"] = b'{"recording_start_wall_time_ms":0}'
     direction = parameters.get("initial_direction")
-    result = analysis_api.execute_method(
-        "pdr",
-        normalized_inputs,
-        {
-            "initial_direction": float(
-                INITIAL_DIRECTION if direction is None else direction
-            )
-        },
-    )["trajectory"]
+    pdr_parameters = {
+        "initial_direction": float(
+            INITIAL_DIRECTION if direction is None else direction
+        )
+    }
+    if "user_height_m" in parameters:
+        pdr_parameters["user_height_m"] = parameters["user_height_m"]
+    result = analysis_api.execute_method("pdr", normalized_inputs, pdr_parameters)[
+        "trajectory"
+    ]
     points = result["points"]
     timestamps = [point["timestamp_s"] for point in points[1:]]
     step_times = (
