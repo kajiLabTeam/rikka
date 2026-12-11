@@ -3745,3 +3745,17 @@ def test_particle_animation_respects_save_animation_flag(tmp_path, monkeypatch) 
         origin_px=(0, 0),
     )
     assert calls == 1
+
+
+def test_particle_motion_headings_ignore_unconfirmed_sidestep_candidates() -> None:
+    """復号器が棄却した生の横歩き候補でPF方位を移動方位へ差し替えない。"""
+    rejected = _forward_step_heading(1, -np.pi / 2)._replace(
+        movement_type="sidestep_left",
+        motion_heading=0.3,
+        sidestep_evidence_reason="movement_type",
+    )
+    following = _forward_step_heading(2, -np.pi / 2)._replace(motion_heading=-2.5)
+
+    headings = build_particle_motion_headings([rejected, following])
+
+    assert headings == pytest.approx((-np.pi / 2, -np.pi / 2))

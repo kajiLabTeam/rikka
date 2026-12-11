@@ -7,7 +7,7 @@
 利用先:
     pdr pipeline と motion_state の後続処理から使用される。
 処理フロー:
-    方位候補から観測量、尤度用 evidence、PF 用方位を順に生成する。
+    方位候補から観測量と尤度用 evidence を生成し、PF 用方位は確定方位を渡す。
 """
 
 from typing import NamedTuple
@@ -31,7 +31,6 @@ from ....common.lib.pdr_math import (
     _normalize_angle,
 )
 from .step_motion import (
-    _is_trajectory_sidestep_movement,
     _lateral_forward_ratio,
     _sidestep_direction,
 )
@@ -219,59 +218,15 @@ def build_step_motion_evidences(
 def build_particle_motion_headings(
     step_headings: list[StepHeading],
 ) -> tuple[float | None, ...]:
-    """通常PDRを変えず、PF向けに横歩き境界を連続化した方位列を返す。"""
-    result: list[float | None] = []
-    previous_heading: float | None = None
-    previous_type: str | None = None
-    after_sidestep_steps = 0
-    for heading in step_headings:
-        movement = heading.trajectory_movement_type or heading.movement_type
-        candidate = heading.selected_heading
-        if candidate is None:
-            result.append(None)
-            continue
-        yaw_deg = abs(float(np.degrees(heading.yaw_delta or 0.0)))
-        raw_sidestep_evidence = (
-            "sidestep" in heading.movement_type
-            or heading.sidestep_evidence_reason is not None
-        )
-        use_motion = (
-            heading.motion_heading is not None
-            and yaw_deg < TURNING_YAW_DELTA_THRESHOLD_DEG
-            and (
-                raw_sidestep_evidence
-                or movement == "forward"
-                and after_sidestep_steps > 0
-            )
-        )
-        if use_motion:
-            assert heading.motion_heading is not None
-            candidate = float(heading.motion_heading)
-        genuine_turn = (
-            movement == "turning"
-            or previous_type == "turning"
-            or yaw_deg >= TURNING_YAW_DELTA_THRESHOLD_DEG
-        )
-        if previous_heading is not None and not genuine_turn:
-            limit = np.deg2rad(
-                45.0
-                if _is_trajectory_sidestep_movement(movement) or raw_sidestep_evidence
-                else 25.0
-            )
-            delta = np.clip(
-                _normalize_angle(candidate - previous_heading),
-                -limit,
-                limit,
-            )
-            candidate = _normalize_angle(previous_heading + float(delta))
-        result.append(candidate)
-        if _is_trajectory_sidestep_movement(movement):
-            after_sidestep_steps = 2
-        elif after_sidestep_steps > 0:
-            after_sidestep_steps -= 1
-        previous_heading = candidate
-        previous_type = movement
-    return tuple(result)
+    """PF が各歩の提案中心に使う方位列を返す。
+
+    通常 PDR が確定した ``selected_heading`` をそのまま使う。以前は生の横歩き
+    候補で水平加速度由来の ``motion_heading`` へ差し替え、角度変化を制限して
+    連続化していた。しかし復号器が前進と判定した歩でも差し替えが起き、
+    歩き始めには制限の基準もないため、PF だけが冒頭から横へ逸れた。
+    確定した横歩きの移動方位は ``selected_heading`` に既に反映されている。
+    """
+    return tuple(heading.selected_heading for heading in step_headings)
 
 
 class _SidestepEvidence(NamedTuple):
